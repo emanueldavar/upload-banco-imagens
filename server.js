@@ -37,7 +37,8 @@ app.use('/uploads', express.static(UPLOADS_DIR));
 // Multer: armazena por cliente
 const storage = multer.diskStorage({
   destination(req, file, cb) {
-    const cliente = (req.body.cliente || req.query.cliente || 'sem-cliente')
+    // req.query está disponível antes do multer processar o body
+    const cliente = (req.query.cliente || req.body.cliente || 'sem-cliente')
       .replace(/[^a-zA-Z0-9_\-]/g, '_').toLowerCase();
     const dir = path.join(UPLOADS_DIR, cliente);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -88,7 +89,7 @@ app.post('/api/imagens/upload', upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
 
   const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
-  const cliente  = (req.body.cliente || 'sem-cliente').replace(/[^a-zA-Z0-9_\-]/g, '_').toLowerCase();
+  const cliente  = (req.query.cliente || req.body.cliente || 'sem-cliente').replace(/[^a-zA-Z0-9_\-]/g, '_').toLowerCase();
   const url      = `${BASE_URL}/uploads/${cliente}/${req.file.filename}`;
 
   const registro = {
