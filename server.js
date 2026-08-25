@@ -340,6 +340,56 @@ app.post('/api/cenas/upload', uploadCena.single('file'), async (req, res) => {
   res.json(registro);
 });
 
+// Multer específico pra SUBSTITUIR o arquivo de uma cena já cadastrada,
+// mesmo padrão do /api/imagens/:id/substituir: reaproveita o nome de
+// arquivo já salvo (mesmo id), a URL nunca muda. Existe pra permitir
+// reprocessar (redimensionar/comprimir) cenas antigas sem quebrar o link
+// que já pode estar salvo num roteiro publicado.
+const storageSubstituirCena = multer.diskStorage({
+  destination(req, file, cb) {
+    const db   = loadCenasDB();
+    const item = db.find(c => c.id === req.params.id);
+    if (!item) return cb(new Error('Cena não encontrada.'));
+    req._cenaOriginal = item;
+    cb(null, CENAS_DIR);
+  },
+  filename(req, file, cb) {
+    cb(null, path.basename(req._cenaOriginal.url));
+  }
+});
+const uploadSubstituirCena = multer({
+  storage: storageSubstituirCena,
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter(req, file, cb) {
+    if (!file.mimetype.startsWith('image/')) return cb(new Error('Apenas imagens são permitidas.'));
+    cb(null, true);
+  }
+});
+
+// PUT /api/cenas/:id/substituir — sobrescreve o arquivo físico da cena
+// (mesmo nome/url), passando pela mesma otimização do upload novo.
+app.put('/api/cenas/:id/substituir', (req, res, next) => {
+  const db = loadCenasDB();
+  if (!db.some(c => c.id === req.params.id)) {
+    return res.status(404).json({ erro: 'Cena não encontrada.' });
+  }
+  next();
+}, uploadSubstituirCena.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
+
+  const tamanhoOtimizado = await otimizarImagem(req.file.path, req.file.mimetype);
+
+  const db  = loadCenasDB();
+  const idx = db.findIndex(c => c.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ erro: 'Cena não encontrada.' });
+
+  db[idx].tamanho       = tamanhoOtimizado || req.file.size;
+  db[idx].atualizado_at = new Date().toISOString();
+  saveCenasDB(db);
+
+  res.json({ url: db[idx].url, nome: db[idx].nome, id: db[idx].id, tamanho: db[idx].tamanho });
+});
+
 // PUT /api/cenas/:id — edita descrição/tags de uma cena já cadastrada
 app.put('/api/cenas/:id', (req, res) => {
   const db  = loadCenasDB();
